@@ -1,154 +1,159 @@
 "use client"
 
-import Image from "next/image"
+import React from "react"
 import type { CredentialData } from "@/components/credential-designer"
+import {
+  TopAccentBar,
+  RedCrossIcon,
+  MiniQrCode,
+  formatCredentialId,
+} from "@/components/credential-helpers"
 
 interface CredentialFrontProps {
   data: CredentialData
-  areaBlockWidth?: number // ancho opcional en px, default 348
+  areaBlockWidth?: number
 }
 
-export function CredentialFront({ data, areaBlockWidth = 348 }: CredentialFrontProps) {
-  const formatCredentialId = (id: number | null) => {
-    if (id === null) {
-      return "N/A"
-    }
-    if (id < 10) {
-      return `0${id}`
-    }
-    return id.toString()
-  }
+export function CredentialFront({ data }: CredentialFrontProps) {
+  const hasPhoto = Boolean(
+    data.photo &&
+      data.photo.trim() !== "" &&
+      !data.photo.includes("placeholder.svg") &&
+      !data.photo.includes("placeholder.jpg")
+  )
 
-  // Solo cambia aquí el fontSize que quieras:
-  const fontSizeAreaId = 14 // px, cámbialo al que gustes
+  const displayName = data.name?.trim() ? data.name : "NOMBRE"
+  const displayArea = data.area?.trim() ? data.area : "ÁREA"
+  const displayId = data.credentialId ? formatCredentialId(data.credentialId) : "N/A"
+  const displaySangre = data.tipoSangre?.trim() ? data.tipoSangre : "N/A"
 
   return (
-    <div className="w-[380px] h-[240px] bg-white relative overflow-hidden rounded-xl border border-slate-200">
-      {/* Top Red Bar */}
-      <div className="absolute top-0 left-4 w-[150px] h-[13px] bg-red-600"></div>
+    <div className="w-[340px] h-[540px] bg-white relative overflow-hidden rounded-[22px] border border-slate-200/90 shadow-sm font-sans select-none flex flex-col justify-between">
+      {/* Barra superior institucional diagonal (rojo + turquesa + rojo) */}
+      <TopAccentBar />
 
-      {/* Contenedor de texto de VIGENCIA y la fecha */}
-      <div className="absolute -top-1 -right-3.5 flex flex-col items-end justify-center pr-[20px] pt-3 pl-9.5">
-        <p className="text-[7px] font-bold leading-none text-slate-900">VIGENCIA</p>
-        <p className="text-[9px] font-bold leading-none text-slate-900">{data.vigencia}</p>
+      {/* Badge de Vigencia superior derecho (Información Personal) */}
+      <div className="absolute top-[14px] right-[16px] z-10 bg-[#10223d] text-white text-[9.5px] font-extrabold px-3 py-[2px] rounded-full uppercase tracking-wider shadow-xs">
+        VIGENCIA {data.vigencia || "2026"}
       </div>
 
-      {/* Línea roja independiente y controlable */}
-      <div
-        className="absolute bg-red-600 h-[5px]"
-        style={{
-          top: "26px",     // Ajusta vertical
-          left: "340px",   // Ajusta horizontal independiente
-          width: "90px",
-        }}
-      />
-
-      {/* Main Content Area */}
-      <div className="relative z-10 h-full">
-        {/* Logo */}
-        <div className="absolute -top-14 left-4">
-          <Image
-            src="/images/cruz-roja-logo-text-combined.png"
-            alt="Cruz Roja Mexicana Logo y Texto"
-            width={145}
-            height={45}
-            className="object-contain"
-            style={{
-              width: "150px",
-              height: "200px",
-              minWidth: "150px",
-              maxWidth: "150px",
-              minHeight: "200px",
-              maxHeight: "200px",
-            }}
-          />
+      {/* Contenido Principal con distribución vertical equilibrada */}
+      <div className="pt-9 px-4 flex-1 flex flex-col justify-between">
+        {/* Cabecera institucional */}
+        <div className="text-center pt-0 pb-1">
+          <h1 className="text-[#10223d] font-black text-[16px] tracking-wide leading-tight uppercase">
+            CRUZ ROJA MEXICANA
+          </h1>
+          <h2 className="text-[#10223d] font-extrabold text-[14.5px] tracking-wide leading-tight uppercase mt-0.5">
+            {data.delegation || "DELEGACIÓN CANCÚN"}
+          </h2>
         </div>
 
-        {/* Photo */}
-        <div className="absolute top-[8.8px] left-[208px]">
-          <div className="w-[174px] h-[174px] rounded-full border-[6px] border-red-600 overflow-hidden bg-white flex items-center justify-center">
-            {data.photo && data.photo !== "/placeholder.svg?height=200&width=200" ? (
-              <Image
-                src={data.photo || "/placeholder.svg"}
-                alt="Foto del empleado"
-                width={159}
-                height={159}
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <div className="w-full h-full flex items-center justify-center bg-gray-50">
-                <span className="text-slate-400 text-sm font-medium">FOTO</span>
+        {/* Sección de Fotografía + Logo Institucional */}
+        <div className="mt-3 flex items-center justify-between px-2">
+          {/* Fotografía de la persona o marco con texto FOTO cuando no hay foto */}
+          <div className="relative flex-shrink-0">
+            <div className="w-[140px] h-[170px] rounded-2xl border-[3px] border-[#38bdf8] overflow-hidden bg-gray-50 shadow-xs flex items-center justify-center">
+              {hasPhoto ? (
+                <img
+                  src={data.photo}
+                  alt={displayName}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center bg-gray-50">
+                  <span className="text-slate-400 text-sm font-bold tracking-wider">FOTO</span>
+                </div>
+              )}
+            </div>
+
+            {/* Badge SER MEJORES superpuesto */}
+            <div className="absolute -bottom-2.5 left-1/2 -translate-x-1/2 z-20 bg-[#d72b2b] text-white text-[11px] font-black px-4 py-[3px] rounded-full uppercase tracking-wider shadow-md whitespace-nowrap">
+              SER MEJORES
+            </div>
+          </div>
+
+          {/* Bloque del logo derecho */}
+          <div className="flex-1 pl-4 flex flex-col items-start justify-center">
+            <div className="flex items-center gap-2">
+              <RedCrossIcon className="w-10 h-10 flex-shrink-0 text-[#d72b2b]" />
+              <div className="flex flex-col text-left leading-[1.05]">
+                <span className="text-[#10223d] font-black text-[13px] tracking-wide">CRUZ ROJA</span>
+                <span className="text-[#10223d] font-black text-[13px] tracking-wide">MEXICANA</span>
               </div>
-            )}
+            </div>
+            <div className="flex flex-col text-left leading-[1.1] mt-2.5">
+              <span className="text-[#10223d] font-extrabold text-[13.5px] tracking-wider uppercase">DELEGACIÓN</span>
+              <span className="text-[#10223d] font-extrabold text-[13.5px] tracking-wider uppercase">CANCÚN</span>
+            </div>
           </div>
         </div>
 
-        {/* Ser Mejores Block */}
-        <div className="absolute top-[80px] left-4">
-          <Image
-            src="/images/ser-mejoresss-block.png"
-            alt="Ser Mejores"
-            width={140}
-            height={60}
-            className="object-contain"
-            style={{
-              width: "150px",
-              height: "95px",
-              minWidth: "150px",
-              maxWidth: "150px",
-              minHeight: "96px",
-              maxHeight: "91px",
-            }}
+        {/* Nombre completo (Información Personal) */}
+        <div className="mt-5 text-center px-1">
+          <h3
+            className="text-[#10223d] font-black text-[20px] tracking-wide uppercase leading-tight truncate"
+            title={displayName}
+          >
+            {displayName}
+          </h3>
+        </div>
+
+        {/* Banner de Área de Trabajo (Información Personal) */}
+        <div className="mt-3.5 rounded-lg border border-slate-200 bg-white shadow-2xs flex items-center h-[36px] px-3.5 overflow-hidden">
+          <div
+            className="w-[6px] h-[22px] rounded-full mr-3 flex-shrink-0"
+            style={{ backgroundColor: data.areaColor || "#319dd1" }}
           />
+          <span className="text-[#10223d] font-black text-[12.5px] tracking-wide uppercase truncate">
+            ÁREA: {displayArea}
+          </span>
+        </div>
+
+        {/* Datos con Íconos (Únicamente campos de los formularios y el ID de registro) */}
+        <div className="mt-4 mb-4 px-3 space-y-3.5 text-left">
+          {/* ID de Registro */}
+          <div className="flex items-center gap-3">
+            <div className="w-[18px] h-[18px] flex-shrink-0 flex items-center justify-center text-[#10223d]">
+              <svg className="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3">
+                <rect width="20" height="15" x="2" y="5" rx="2.5" />
+                <circle cx="8" cy="11.5" r="2" />
+                <path d="M5.5 16a2.5 2.5 0 0 1 5 0" />
+                <line x1="14" x2="18.5" y1="10" y2="10" />
+                <line x1="14" x2="18.5" y1="14" y2="14" />
+              </svg>
+            </div>
+            <span className="text-[#10223d] font-extrabold text-[12px] tracking-wide">
+              ID: {displayId}
+            </span>
+          </div>
+
+          {/* Tipo de Sangre (Formulario de Emergencias) */}
+          <div className="flex items-center gap-3">
+            <div className="w-[18px] h-[18px] flex-shrink-0 flex items-center justify-center text-[#d72b2b]">
+              <svg className="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" />
+              </svg>
+            </div>
+            <span className="text-[#10223d] font-extrabold text-[12px] tracking-wide">
+              TIPO DE SANGRE: {displaySangre}
+            </span>
+          </div>
         </div>
       </div>
 
-      {/* Bottom Section - Name */}
-      <div className="absolute top-[168px] left-0 w-full bg-white p-4 pt-2">
-        <div
-          className="mb-1"
-          style={{
-            width: "285px",              // ⬅️ Ancho total de la línea
-            height: "6px",               // ↕️ Grosor
-            marginLeft: "-17px",          // ⬅️ Controlas cuánto se corre a la derecha (crece hacia la izquierda)
-            background: "linear-gradient(to left, #dc2626, #dc2626)", // Rojo sólido
-          }}
-        />
-
-        <h2 className="text-xl font-extrabold text-slate-900 leading-tight uppercase truncate tracking-wide">
-          {data.name || "NOMBRE"}
-        </h2>
-      </div>
-
-      {/* Area and ID Block centrado, con ancho dinámico */}
-      <div
-        className="absolute flex justify-between items-center rounded-sm"
-        style={{
-          top: "212px",
-          left: "50%",
-          width: `${areaBlockWidth}px`,
-          minWidth: "390px",
-          height: "28px",
-          backgroundColor: data.areaColor || "#dc2626",
-          paddingLeft: "23px",
-          paddingRight: "18px",
-          transform: "translateX(-50%)",
-        }}
-      >
-        <p
-          className="font-extrabold text-white uppercase truncate tracking-wide flex-shrink-0"
-          style={{ fontSize: `${fontSizeAreaId}px`, lineHeight: "1.1" }}
-          title={`Área: ${data.area || "ÁREA"}`}
-        >
-          ÁREA: {data.area || "ÁREA"}
-        </p>
-        <span
-          className="font-extrabold text-white tracking-wide flex-shrink-0"
-          style={{ fontSize: `${fontSizeAreaId}px`, lineHeight: "1.1" }}
-          title={`ID: ${formatCredentialId(data.credentialId)}`}
-        >
-          ID: {formatCredentialId(data.credentialId)}
+      {/* Barra Inferior Azul Marino */}
+      <div className="bg-[#10223d] h-[50px] px-5 flex items-center justify-between rounded-b-[21px] mt-auto">
+        <span className="text-white font-extrabold text-[11px] tracking-widest uppercase">
+          SISTEMA NACIONAL DE REGISTRO
         </span>
+        <div className="w-[32px] h-[32px] bg-white rounded p-0.5 flex items-center justify-center flex-shrink-0 shadow-xs">
+          {data.qrCodeUrl ? (
+            <img src={data.qrCodeUrl} alt="QR Registro" className="w-full h-full object-contain" />
+          ) : (
+            <MiniQrCode className="w-full h-full" />
+          )}
+        </div>
       </div>
     </div>
   )

@@ -52,13 +52,13 @@ const EMPTY_CREDENTIAL_DATA: CredentialData = {
   photo: "/placeholder.svg?height=200&width=200",
   area: "SERVICIOS MÉDICOS",
   position: "",
-  delegation: "DELEGACION CANCUN",
+  delegation: "DELEGACIÓN CANCÚN",
   vigencia: "2026",
   areaColor: areaColors["SERVICIOS MÉDICOS"],
   emergencyContact: "",
   parentesco: "",
   telefono: "",
-  tipoSangre: "O+",
+  tipoSangre: "",
   alergias: "",
   curp: "",
   miembroDesde: "", 
@@ -253,25 +253,25 @@ export function CredentialDesigner({ initialData, onSave }: CredentialDesignerPr
           })
           .join("")
 
-        // 5. Definir estilos específicos y robustos para la impresión.
+        // 5. Definir estilos específicos y robustos para la impresión vertical (54x86mm).
         const printSpecificStyles = `
         @page {
-          size: 86mm 54mm;
+          size: 54mm 86mm;
           margin: 0;
         }
 
         html, body {
           margin: 0;
           padding: 0;
-          width: 86mm;
-          height: 54mm;
+          width: 54mm;
+          height: 86mm;
           -webkit-print-color-adjust: exact;
           print-color-adjust: exact;
         }
 
         .print-page {
-          width: 86mm;
-          height: 54mm;
+          width: 54mm;
+          height: 86mm;
           display: flex;
           justify-content: center;
           align-items: center;
@@ -284,17 +284,15 @@ export function CredentialDesigner({ initialData, onSave }: CredentialDesignerPr
         }
 
         /*
-         * El componente de la credencial tiene un tamaño fijo (380x240px).
-         * Lo escalamos para que quepa perfectamente en la página de 86x54mm.
-         * El factor de escala se elige como el más pequeño entre el horizontal y el vertical
-         * para asegurar que todo el contenido sea visible sin ser cortado.
-         * (86mm ≈ 325px, 54mm ≈ 204px).
-         * Escala X: 325/380 ≈ 0.855
-         * Escala Y: 204/240 ≈ 0.85
-         * Usamos 0.85 para asegurar que quepa, y un poco menos (0.845) para un pequeño margen.
+         * El componente de la credencial vertical tiene tamaño fijo (340x540px).
+         * Lo escalamos para que quepa perfectamente en la página vertical de 54x86mm.
+         * (54mm ≈ 204px, 86mm ≈ 325px).
+         * Escala X: 204/340 ≈ 0.60
+         * Escala Y: 325/540 ≈ 0.60
+         * Usamos 0.598 para asegurar un ajuste perfecto sin desbordar.
         */
         .credential-content {
-          transform: scale(0.845);
+          transform: scale(0.598);
           transform-origin: center;
         }
       `

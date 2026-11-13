@@ -28,6 +28,7 @@ interface CSVData {
   tipo_sangre?: string
   alergias?: string
   miembro_desde?: string
+  puesto?: string
 }
 
 export function CredentialEditor({ data, onUpdate, areaColors, onSectionChange }: CredentialEditorProps) {
@@ -211,6 +212,14 @@ export function CredentialEditor({ data, onUpdate, areaColors, onSectionChange }
         } else if (header.includes("alergia") || header.includes("allergy")) {
           rowData.alergias = value.toUpperCase()
         } else if (
+          header.includes("puesto") ||
+          header.includes("nivel") ||
+          header.includes("cargo") ||
+          header.includes("posicion") ||
+          header.includes("position")
+        ) {
+          rowData.puesto = value.toUpperCase()
+        } else if (
           header.includes("desde que ano eres miembro de la cruz roja") ||
           header.includes("desde que ano eres miembro") ||
           header.includes("desde que ano eres miembro de cruz roja") ||
@@ -247,6 +256,7 @@ export function CredentialEditor({ data, onUpdate, areaColors, onSectionChange }
     if (selectedData.alergias) onUpdate("alergias", selectedData.alergias)
     if (selectedData.curp) onUpdate("curp", selectedData.curp)
     if (selectedData.miembro_desde) onUpdate("miembroDesde", selectedData.miembro_desde)
+    if (selectedData.puesto) onUpdate("position", selectedData.puesto)
 
     setIsImportDialogOpen(false)
     setCsvData([])
@@ -755,6 +765,7 @@ export function CredentialEditor({ data, onUpdate, areaColors, onSectionChange }
                   onChange={(e) => onUpdate("tipoSangre", e.target.value)}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500 text-sm"
                 >
+                  <option value="">Seleccionar tipo de sangre (N/A)</option>
                   {bloodTypes.map((type) => (
                     <option key={type} value={type}>
                       {type}
