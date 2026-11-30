@@ -1,7 +1,9 @@
 "use client"
 
+import { prepareCredentialVersion } from "@/lib/prepare-credential-design"
 import { useState, useEffect } from "react"
 import { useParams } from "next/navigation"
+import type { DesignVersion } from "@/lib/credential-designs"
 import { CredentialFront } from "@/components/credential-front"
 import {
     CheckCircleIcon,
@@ -13,7 +15,10 @@ import {
 import axios from "axios"
 
 interface CredentialData {
+    customFields?: Record<string,string>
+    designVersion?: DesignVersion | null
     name: string
+    email?: string
     photo: string
     area: string
     position: string
@@ -37,10 +42,11 @@ const API_URL = (process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:3001")
 const convertBackendToCredentialData = (backendData: any): CredentialData => {
     return {
         name: backendData.nombre_completo || "",
+        email: backendData.correo || "",
         photo: backendData.fotografia_url || "/placeholder.svg?height=200&width=200",
         area: backendData.area || "SERVICIOS MEDICOS",
-        position: "",
-        delegation: "DELEGACION CANCUN",
+        position: backendData.custom_fields?.position || "",
+        delegation: backendData.custom_fields?.delegation || "DELEGACION CANCUN",
         vigencia: backendData.vigencia || "2025",
         areaColor: backendData.color_area || "#2563eb",
         emergencyContact: backendData.contacto_emergencia || "",
@@ -53,6 +59,8 @@ const convertBackendToCredentialData = (backendData: any): CredentialData => {
         credentialId: backendData.id || null,
         estado: backendData.estado || "emitida",
         miembroDesde: backendData.miembro_desde || "",
+        customFields: backendData.custom_fields || {},
+        designVersion: backendData.design_version || null,
     }
 }
 
@@ -80,6 +88,7 @@ export default function ValidacionPage() {
 
                 if (response.status === 200) {
                     const credentialData = convertBackendToCredentialData(response.data)
+                    credentialData.designVersion = await prepareCredentialVersion(credentialData.designVersion ?? null)
                     setCredential(credentialData)
 
                     const currentYear = new Date().getFullYear()
@@ -174,7 +183,7 @@ export default function ValidacionPage() {
                     <div className="flex justify-center mb-4">
                         {/* Si está vencida o deshabilitada, se ve en gris */}
                         <div className={isDisabled || isExpired ? "filter grayscale opacity-60" : ""}>
-                            <CredentialFront data={{ ...credential, miembroDesde: credential.miembroDesde || "" }} />
+                            <CredentialFront data={{ ...credential, miembroDesde: credential.miembroDesde || "" }} template={credential.designVersion?.document} />
                         </div>
                     </div>
                 )}

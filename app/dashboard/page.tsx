@@ -5,7 +5,34 @@ import Link from "next/link"
 import { DashboardHeader } from "@/components/dashboard-header"
 import { RouteGuard } from "@/components/route-guard"
 import { getUserFromStorage } from "@/lib/auth"
-import { DocumentPlusIcon, ArrowPathIcon, ClipboardDocumentListIcon, UserGroupIcon } from "@heroicons/react/24/outline"
+import { DocumentPlusIcon, ArrowPathIcon, ClipboardDocumentListIcon, IdentificationIcon, UserGroupIcon } from "@heroicons/react/24/outline"
+
+const cardColors = {
+  red: { icon: "bg-red-100 text-red-600", title: "group-hover:text-red-600" },
+  blue: { icon: "bg-blue-100 text-blue-600", title: "group-hover:text-blue-600" },
+  green: { icon: "bg-green-100 text-green-600", title: "group-hover:text-green-600" },
+  amber: { icon: "bg-amber-100 text-amber-700", title: "group-hover:text-amber-700" },
+  purple: { icon: "bg-purple-100 text-purple-600", title: "group-hover:text-purple-600" },
+}
+
+function DashboardCard({ href, title, description, icon: Icon, color }: {
+  href: string
+  title: string
+  description: string
+  icon: typeof DocumentPlusIcon
+  color: keyof typeof cardColors
+}) {
+  const colors = cardColors[color]
+  return (
+    <Link href={href} className="group block h-full rounded-xl border border-gray-200 bg-white p-6 shadow-sm transition-shadow hover:shadow-md">
+      <div className={`mb-4 flex w-fit rounded-lg p-3 ${colors.icon}`}>
+        <Icon className="h-6 w-6" aria-hidden="true" />
+      </div>
+      <h3 className={`mb-2 text-lg font-semibold text-gray-900 transition-colors ${colors.title}`}>{title}</h3>
+      <p className="text-sm text-gray-600">{description}</p>
+    </Link>
+  )
+}
 
 export default function DashboardPage() {
   const [user, setUser] = useState<{ name: string; rol: string } | null>(null)
@@ -36,68 +63,44 @@ export default function DashboardPage() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {/* Emitir Credencial - Disponible para todos */}
-            <Link href="/emission" passHref>
-              <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 hover:shadow-md transition-shadow cursor-pointer group">
-                <div className="flex items-center justify-between mb-4">
-                  <div className="p-3 bg-red-100 rounded-lg">
-                    <DocumentPlusIcon className="h-6 w-6 text-red-600" />
-                  </div>
-                </div>
-                <h3 className="text-lg font-semibold text-gray-900 mb-2 group-hover:text-red-600 transition-colors">
-                  Emitir Credencial
-                </h3>
-                <p className="text-gray-600 text-sm">Crear una nueva credencial para un empleado</p>
-              </div>
-            </Link>
-
-            {/* Renovar Credencial - Disponible para todos */}
-            <Link href="/renewal" passHref>
-              <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 hover:shadow-md transition-shadow cursor-pointer group">
-                <div className="flex items-center justify-between mb-4">
-                  <div className="p-3 bg-blue-100 rounded-lg">
-                    <ArrowPathIcon className="h-6 w-6 text-blue-600" />
-                  </div>
-                </div>
-                <h3 className="text-lg font-semibold text-gray-900 mb-2 group-hover:text-blue-600 transition-colors">
-                  Renovar Credencial
-                </h3>
-                <p className="text-gray-600 text-sm">Actualizar una credencial existente</p>
-              </div>
-            </Link>
-
-            {/* Bitácora - Solo para admin */}
+            <DashboardCard
+              href="/emission"
+              title="Emitir Credencial"
+              description="Crear una nueva credencial para un empleado"
+              icon={DocumentPlusIcon}
+              color="red"
+            />
+            <DashboardCard
+              href="/renewal"
+              title="Renovar Credencial"
+              description="Actualizar una credencial existente"
+              icon={ArrowPathIcon}
+              color="blue"
+            />
             {user?.rol === "admin" && (
-              <Link href="/bitacora" passHref>
-                <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 hover:shadow-md transition-shadow cursor-pointer group">
-                  <div className="flex items-center justify-between mb-4">
-                    <div className="p-3 bg-green-100 rounded-lg">
-                      <ClipboardDocumentListIcon className="h-6 w-6 text-green-600" />
-                    </div>
-                  </div>
-                  <h3 className="text-lg font-semibold text-gray-900 mb-2 group-hover:text-green-600 transition-colors">
-                    Bitácora
-                  </h3>
-                  <p className="text-gray-600 text-sm">Ver historial y gestionar credenciales</p>
-                </div>
-              </Link>
-            )}
-
-            {/* Gestión de Usuarios - Solo para admin (ahora funcional) */}
-            {user?.rol === "admin" && (
-              <Link href="/admin/users" passHref>
-                <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 hover:shadow-md transition-shadow cursor-pointer group">
-                  <div className="flex items-center justify-between mb-4">
-                    <div className="p-3 bg-purple-100 rounded-lg">
-                      <UserGroupIcon className="h-6 w-6 text-purple-600" />
-                    </div>
-                  </div>
-                  <h3 className="text-lg font-semibold text-gray-900 mb-2 group-hover:text-purple-600 transition-colors">
-                    Gestión de Usuarios
-                  </h3>
-                  <p className="text-gray-600 text-sm">Administrar usuarios y restablecer contraseñas</p>
-                </div>
-              </Link>
+              <>
+                <DashboardCard
+                  href="/bitacora"
+                  title="Bitácora"
+                  description="Ver historial y gestionar credenciales"
+                  icon={ClipboardDocumentListIcon}
+                  color="green"
+                />
+                <DashboardCard
+                  href="/designs"
+                  title="Diseño de Credenciales"
+                  description="Editar frente, reverso y datos. Recuperar diseños anteriores."
+                  icon={IdentificationIcon}
+                  color="amber"
+                />
+                <DashboardCard
+                  href="/admin/users"
+                  title="Gestión de Usuarios"
+                  description="Administrar usuarios y restablecer contraseñas"
+                  icon={UserGroupIcon}
+                  color="purple"
+                />
+              </>
             )}
           </div>
         </main>

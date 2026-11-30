@@ -1,20 +1,16 @@
 "use client"
 
-import { useState } from "react"
+import { Suspense, useCallback, useEffect, useRef, useState } from "react"
+import { useSearchParams } from "next/navigation"
+import { CredentialLog } from "@/components/credential-log"
 import Link from "next/link"
 import { DashboardHeader } from "@/components/dashboard-header"
 import { RouteGuard } from "@/components/route-guard"
-import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
-import { MagnifyingGlassIcon, ArrowLeftIcon } from "@heroicons/react/24/outline"
+import { ArrowLeftIcon } from "@heroicons/react/24/outline"
 import { CredentialDesigner, type CredentialData } from "@/components/credential-designer"
 import axios from "axios"
-
-interface Credential {
-  id: string
-  name: string
-  // ... other properties
-}
+import { convertBackendToCredentialData, type StoredCredential } from "@/lib/credential-data"
 
 // Añadir "/api" al final de la URL del backend
 const API_URL = (process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:3001") + "/api"
@@ -35,94 +31,49 @@ const getAuthHeaders = () => {
   }
 }
 
-// Función para convertir los datos del backend al formato CredentialData
-const convertBackendToCredentialData = (backendData: any): CredentialData => {
-  return {
-    name: backendData.nombre_completo || "",
-    photo: backendData.fotografia_url || "/placeholder.svg?height=200&width=200",
-    area: backendData.area || "SERVICIOS MEDICOS",
-    position: "", // Este campo no existe en el backend, se puede dejar vacío o mapear a otro campo
-    delegation: "DELEGACION CANCUN", // Valor por defecto
-    vigencia: backendData.vigencia || "2026",
-    areaColor: backendData.color_area || "#2563eb",
-    emergencyContact: backendData.contacto_emergencia || "",
-    parentesco: backendData.parentesco || "",
-    telefono: backendData.telefono_emergencia || "",
-    tipoSangre: backendData.tipo_sangre || "O+",
-    alergias: backendData.alergias || "",
-    curp: backendData.curp || "",
-    showPrinciples: true,
-    credentialId: backendData.id || null,
-    qrCodeUrl: backendData.qr_codigo_url || undefined, // Añadir la URL del QR
-    miembroDesde: backendData.miembro_desde || "",
-  }
-}
-
-const RenewalPage = () => {
-  const [searchTerm, setSearchTerm] = useState("")
+const RenewalContent = () => {
+  const searchParams = useSearchParams()
+  const credentialId = searchParams.get("credentialId")
+  const [refreshKey, setRefreshKey] = useState(0)
+  const editorRef = useRef<HTMLDivElement>(null)
   const [foundCredential, setFoundCredential] = useState<CredentialData | null>(null)
   const [searchError, setSearchError] = useState<string | null>(null)
   const [isSearching, setIsSearching] = useState(false)
+  const [isUpdating, setIsUpdating] = useState(false)
 
-  const handleSearch = async () => {
+  const selectCredential = useCallback(async (id: number, signal?: AbortSignal) => {
     setSearchError(null)
     setFoundCredential(null)
     setIsSearching(true)
+    try {
+      const response = await axios.get<StoredCredential>(`${API_URL}/credentials/${id}`, { ...getAuthHeaders(), signal })
+      if (!signal?.aborted) setFoundCredential(convertBackendToCredentialData(response.data))
+    } catch (error: any) {
+      if (axios.isCancel(error)) return
+      setSearchError(error.response?.data?.message || "No se pudo cargar la credencial. Intenta nuevamente.")
+    } finally {
+      if (!signal?.aborted) setIsSearching(false)
+    }
+  }, [])
 
-    const term = searchTerm.trim()
-    if (!term) {
-      setSearchError("Por favor, ingresa un nombre o ID para buscar.")
-      setIsSearching(false)
+  useEffect(() => {
+    if (!credentialId) return
+    if (!/^[1-9]\d*$/.test(credentialId) || !Number.isSafeInteger(Number(credentialId))) {
+      setSearchError("El ID de credencial no es válido.")
       return
     }
+    const controller = new AbortController()
+    void selectCredential(Number(credentialId), controller.signal)
+    return () => controller.abort()
+  }, [credentialId, selectCredential])
 
-    try {
-      console.log("Frontend: Iniciando búsqueda para el término:", term)
-      const response = await axios.get(
-        `${API_URL}/credentials/search?term=${encodeURIComponent(term)}`,
-        getAuthHeaders(),
-      )
-
-      console.log("Frontend: Respuesta del backend:", response.status, response.data)
-
-      if (response.status === 200) {
-        // El backend devuelve directamente un array de credenciales
-        const credentialsFound = response.data
-
-        if (credentialsFound && Array.isArray(credentialsFound) && credentialsFound.length > 0) {
-          // Si se encuentra al menos una credencial, toma la primera
-          const backendCredential = credentialsFound[0]
-          const convertedCredential = convertBackendToCredentialData(backendCredential)
-          setFoundCredential(convertedCredential)
-          console.log("Frontend: Credencial encontrada y convertida:", convertedCredential)
-        } else {
-          setSearchError("No se encontró ninguna credencial con ese nombre o ID.")
-          console.log("Frontend: No se encontraron credenciales para el término:", term)
-        }
-      } else {
-        setSearchError(response.data?.message || "Error inesperado al buscar credencial.")
-        console.error("Frontend: Respuesta no 200 del backend:", response.status, response.data)
-      }
-    } catch (error: any) {
-      console.error("Frontend: Error al buscar credencial:", error)
-      if (error.response?.data?.message) {
-        setSearchError(error.response.data.message)
-      } else if (error.response?.status === 401) {
-        setSearchError("Sesión expirada. Por favor, inicia sesión nuevamente.")
-      } else if (error.response?.status === 404) {
-        setSearchError("No se encontró ninguna credencial con ese nombre o ID.")
-      } else if (error.response?.status === 500) {
-        setSearchError("Error del servidor. Intenta más tarde.")
-      } else {
-        setSearchError("Error de conexión. Verifica tu conexión a internet.")
-      }
-    } finally {
-      setIsSearching(false)
-    }
-  }
+  useEffect(() => {
+    if (foundCredential) editorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
+  }, [foundCredential?.credentialId])
 
   // Función para manejar la actualización de la credencial desde el diseñador
   const handleCredentialUpdate = async (updatedData: CredentialData): Promise<CredentialData> => {
+    setIsUpdating(true)
     try {
       // Obtener datos del usuario logueado
       const userDataString = localStorage.getItem("user")
@@ -147,7 +98,7 @@ const RenewalPage = () => {
       // Convertir los datos del frontend al formato del backend
       const backendData = {
         nombre_completo: updatedData.name,
-        correo: userEmail || null,
+        correo: updatedData.designVersion ? updatedData.email || null : userEmail || null,
         area: updatedData.area,
         color_area: updatedData.areaColor,
         vigencia: updatedData.vigencia,
@@ -157,6 +108,9 @@ const RenewalPage = () => {
         tipo_sangre: updatedData.tipoSangre || null,
         alergias: updatedData.alergias || null,
         curp: updatedData.curp || null,
+        miembro_desde: updatedData.miembroDesde || null,
+        custom_fields: {...updatedData.customFields,position:updatedData.position,delegation:updatedData.delegation},
+        design_version_id: updatedData.designVersion?.id ?? null,
         // Solo enviar fotografia_base64 si es realmente base64 (nueva foto)
         fotografia_base64: updatedData.photo && updatedData.photo.startsWith("data:") ? updatedData.photo : null,
         // Enviar la URL actual si no es base64 (foto existente)
@@ -185,12 +139,14 @@ const RenewalPage = () => {
         // Crear la credencial actualizada con la nueva URL de foto y QR si cambió
         const updatedCredential = {
           ...updatedData,
+          areaColor: response.data.color_area || updatedData.areaColor,
           photo: response.data.fotografia_url || updatedData.photo,
           qrCodeUrl: response.data.qr_codigo_url || updatedData.qrCodeUrl, // Actualizar QR
         }
 
         // Actualizar el estado local
         setFoundCredential(updatedCredential)
+        setRefreshKey((value) => value + 1)
 
         // Devolver la credencial actualizada para que printCredential pueda usarla
         return updatedCredential
@@ -210,11 +166,12 @@ const RenewalPage = () => {
       }
       alert(errorMessage)
       throw error // Propagar el error para que saveCredential lo maneje
+    } finally {
+      setIsUpdating(false)
     }
   }
 
   return (
-    <RouteGuard requiredRole="usuario">
       <div className="min-h-screen bg-gray-50">
         <DashboardHeader />
         <main className="container mx-auto px-4 py-8">
@@ -228,61 +185,40 @@ const RenewalPage = () => {
             </Link>
           </div>
 
-          <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 mb-8 max-w-7xl mx-auto">
-            <h3 className="text-lg font-semibold text-slate-900 mb-4">Buscar Credencial Existente</h3>
-            <div className="flex gap-4">
-              <div className="relative flex-1">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                  <MagnifyingGlassIcon className="h-5 w-5 text-gray-400" />
-                </div>
-                <Input
-                  type="text"
-                  placeholder="Buscar por Nombre, CURP o ID de Credencial"
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  className="pl-10 border-gray-300 focus:border-red-500 focus:ring-red-500"
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      handleSearch()
-                    }
-                  }}
-                  disabled={isSearching}
-                />
-              </div>
-              <Button
-                onClick={handleSearch}
-                className="bg-red-600 hover:bg-red-700 text-white px-8"
-                disabled={isSearching}
-              >
-                {isSearching ? "Buscando..." : "Buscar"}
-              </Button>
-            </div>
-            {searchError && (
-              <div className="bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded-md text-sm mt-3">
-                {searchError}
-              </div>
-            )}
-            {foundCredential && (
-              <div className="bg-green-50 border border-green-200 text-green-700 px-3 py-2 rounded-md text-sm mt-3">
-                ✓ Credencial encontrada: <strong>{foundCredential.name}</strong> (ID: {foundCredential.credentialId})
-              </div>
-            )}
+          <div className="mb-8">
+            <h2 className="text-lg font-semibold text-slate-900 mb-2">Buscar credencial en la bitácora</h2>
+            <p className="text-sm text-gray-600 mb-4">Busca por nombre, CURP o ID y pulsa Renovar en la credencial que deseas actualizar.</p>
+            <CredentialLog onRenew={selectCredential} isRenewing={isSearching || isUpdating} refreshKey={refreshKey} />
           </div>
+          {searchError && (
+            <div role="alert" className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-md mb-6">
+              {searchError}
+            </div>
+          )}
+          {isSearching && <p role="status" className="text-center py-6 text-gray-600">Cargando credencial...</p>}
 
           {foundCredential ? (
-            <div className="max-w-7xl mx-auto pt-0">
-              <CredentialDesigner initialData={foundCredential} onSave={handleCredentialUpdate} />
+            <div ref={editorRef} className="max-w-7xl mx-auto pt-0 scroll-mt-6">
+              <h2 className="text-lg font-semibold mb-4">Renovar: {foundCredential.name} (ID: {foundCredential.credentialId})</h2>
+              <CredentialDesigner key={foundCredential.credentialId} initialData={foundCredential} onSave={handleCredentialUpdate} />
             </div>
           ) : (
             <div className="text-center py-12 text-gray-500">
-              <p className="text-lg">Ingresa un término de búsqueda para encontrar una credencial.</p>
-              <p className="text-sm mt-2">Puedes buscar por nombre completo, CURP o ID de credencial.</p>
+              <p className="text-lg">Selecciona una credencial de la bitácora para renovarla.</p>
+              <p className="text-sm mt-2">Los cambios se guardarán al completar la renovación en el editor.</p>
             </div>
           )}
         </main>
       </div>
-    </RouteGuard>
   )
 }
 
-export default RenewalPage
+export default function RenewalPage() {
+  return (
+    <RouteGuard requiredRole="usuario">
+      <Suspense fallback={<p className="text-center py-12">Cargando renovación...</p>}>
+        <RenewalContent />
+      </Suspense>
+    </RouteGuard>
+  )
+}

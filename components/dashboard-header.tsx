@@ -26,9 +26,20 @@ export function DashboardHeader() {
     }
   }, [router])
 
-  const handleLogout = () => {
-    localStorage.removeItem("user")
-    router.push("/")
+  const handleLogout = async () => {
+    try {
+      const base = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:3001"
+      await fetch(`${base}/api/auth/logout`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${localStorage.getItem("token") || ""}` },
+      })
+    } catch {
+      // La sesión local también se cierra cuando el servidor no está disponible.
+    } finally {
+      localStorage.removeItem("user")
+      localStorage.removeItem("token")
+      router.push("/")
+    }
   }
 
   if (!user) {
@@ -55,7 +66,12 @@ export function DashboardHeader() {
               </div>
             </div>
             {/* Botón de Cerrar Sesión con icono de lucide-react */}
-            <Button variant="destructive" size="sm" onClick={handleLogout} className="flex items-center gap-1">
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={handleLogout}
+              className="flex items-center gap-1"
+            >
               <LogOut className="h-4 w-4" />
               Cerrar Sesión
             </Button>

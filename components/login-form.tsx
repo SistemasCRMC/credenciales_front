@@ -49,9 +49,6 @@ export function LoginForm({ onRegisterClick }: LoginFormProps) {
         contrasena: password,
       })
 
-      console.log("Respuesta completa del backend al login:", response) // Log de la respuesta completa
-      console.log("Datos de la respuesta del backend:", response.data) // Log de response.data
-
       if (response.data.success) {
         // Guardar información de sesión
         const userData = {
@@ -61,12 +58,7 @@ export function LoginForm({ onRegisterClick }: LoginFormProps) {
           rol: response.data.user.rol,
         }
         localStorage.setItem("user", JSON.stringify(userData))
-        localStorage.setItem("token", response.data.token)
-        console.log("Datos guardados en localStorage:", {
-          user: localStorage.getItem("user"),
-          token: localStorage.getItem("token"),
-        })
-        console.log("Login exitoso, intentando redirigir a /dashboard...")
+        localStorage.setItem("token", response.data.token || response.data.user.token)
         // Redirigir al dashboard
         router.push("/dashboard")
       } else {

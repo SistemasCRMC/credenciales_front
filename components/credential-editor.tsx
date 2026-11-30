@@ -7,13 +7,20 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import type { CredentialData } from "@/components/credential-designer"
+import {
+  areaKey, captureFieldLabel, captureFieldSection, isCaptureField, legacyCaptureFields, valueForField,
+  type CredentialSection, type DesignDocument, type DesignField,
+} from "@/lib/credential-designs"
 import { DebouncedSearchInput } from "@/components/debounced-search-input"
 
 interface CredentialEditorProps {
+  design?: DesignDocument
+  activeSection: CredentialSection
   data: CredentialData
   onUpdate: (field: keyof CredentialData, value: string | boolean | number | null) => void
+  onUpdateCustom: (id: string, value: string) => void
   areaColors: Record<string, string>
-  onSectionChange: (section: "personal" | "emergency") => void
+  onSectionChange: (section: CredentialSection) => void
 }
 
 interface CSVData {
@@ -30,8 +37,7 @@ interface CSVData {
   miembro_desde?: string
 }
 
-export function CredentialEditor({ data, onUpdate, areaColors, onSectionChange }: CredentialEditorProps) {
-  const [activeSection, setActiveSection] = useState<"personal" | "emergency">("personal")
+export function CredentialEditor({ data, design, activeSection, onUpdate, onUpdateCustom, areaColors, onSectionChange }: CredentialEditorProps) {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const csvInputRef = useRef<HTMLInputElement>(null)
   const [customAreas, setCustomAreas] = useState<Record<string, string>>({})
@@ -45,7 +51,26 @@ export function CredentialEditor({ data, onUpdate, areaColors, onSectionChange }
   const [isImportDialogOpen, setIsImportDialogOpen] = useState(false)
   const [selectedRow, setSelectedRow] = useState<number | null>(null)
 
-  const allAreas = { ...areaColors, ...customAreas }
+  const [photoError, setPhotoError] = useState("")
+  const databaseAreas = new Set(Object.keys(areaColors).map(areaKey))
+  const allAreas = { ...areaColors, ...Object.fromEntries(
+    Object.entries(customAreas).filter(([name]) => !databaseAreas.has(areaKey(name))),
+  ) }
+  const selectedArea = Object.keys(allAreas).find((name) => areaKey(name) === areaKey(data.area)) || data.area
+  const enabledFields = design?.fields.filter(isCaptureField) || []
+  const fieldMap = new Map(enabledFields.map((field) => [field.id, field]))
+  const show = (id: string) => !design || fieldMap.has(id)
+  const fieldInput = (id: string) => ({ id: `credential-${id}`, required: fieldMap.get(id)?.required })
+  const label = (id: string) => {
+    const required = design ? fieldMap.get(id)?.required : ["name", "photo", "area"].includes(id)
+    return `${captureFieldLabel(id, fieldMap.get(id))}${required ? " *" : ""}`
+  }
+  const additionalFields = design ? enabledFields.filter((field) =>
+    !Object.hasOwn(legacyCaptureFields, field.id) && captureFieldSection(design, field.id) === activeSection,
+  ) : []
+  const retainedFields = design && activeSection === "personal" ? Object.entries(data.customFields || {}).filter(
+    ([key, value]) => key.startsWith("extra_") && value && !fieldMap.has(key),
+  ) : []
 
   useEffect(() => {
     loadCustomAreas()
@@ -133,13 +158,17 @@ export function CredentialEditor({ data, onUpdate, areaColors, onSectionChange }
 
   const handleFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
-    if (file) {
-      const reader = new FileReader()
-      reader.onload = (e) => {
-        onUpdate("photo", e.target?.result as string)
-      }
-      reader.readAsDataURL(file)
+    event.target.value = ""
+    if (!file) return
+    setPhotoError("")
+    if (design && (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 8 * 1024 * 1024)) {
+      setPhotoError("Usa una fotografía JPG, PNG o WebP de hasta 8 MB.")
+      return
     }
+    const reader = new FileReader()
+    reader.onload = () => onUpdate("photo", String(reader.result))
+    reader.onerror = () => setPhotoError("No se pudo leer la fotografía.")
+    reader.readAsDataURL(file)
   }
 
   const handleCSVUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -239,14 +268,14 @@ export function CredentialEditor({ data, onUpdate, areaColors, onSectionChange }
       return
     }
 
-    if (selectedData.nombre) onUpdate("name", selectedData.nombre)
-    if (selectedData.contacto_emergencia) onUpdate("emergencyContact", selectedData.contacto_emergencia)
-    if (selectedData.parentesco) onUpdate("parentesco", selectedData.parentesco)
-    if (selectedData.telefono) onUpdate("telefono", selectedData.telefono)
-    if (selectedData.tipo_sangre) onUpdate("tipoSangre", selectedData.tipo_sangre)
-    if (selectedData.alergias) onUpdate("alergias", selectedData.alergias)
-    if (selectedData.curp) onUpdate("curp", selectedData.curp)
-    if (selectedData.miembro_desde) onUpdate("miembroDesde", selectedData.miembro_desde)
+    if (selectedData.nombre && show("name")) onUpdate("name", selectedData.nombre)
+    if (selectedData.contacto_emergencia && show("emergencyContact")) onUpdate("emergencyContact", selectedData.contacto_emergencia)
+    if (selectedData.parentesco && show("parentesco")) onUpdate("parentesco", selectedData.parentesco)
+    if (selectedData.telefono && show("telefono")) onUpdate("telefono", selectedData.telefono)
+    if (selectedData.tipo_sangre && show("tipoSangre")) onUpdate("tipoSangre", selectedData.tipo_sangre)
+    if (selectedData.alergias && show("alergias")) onUpdate("alergias", selectedData.alergias)
+    if (selectedData.curp && show("curp")) onUpdate("curp", selectedData.curp)
+    if (selectedData.miembro_desde && show("miembroDesde")) onUpdate("miembroDesde", selectedData.miembro_desde)
 
     setIsImportDialogOpen(false)
     setCsvData([])
@@ -287,7 +316,7 @@ export function CredentialEditor({ data, onUpdate, areaColors, onSectionChange }
   }
 
   const addCustomArea = async () => {
-    if (newAreaName.trim() && !allAreas[newAreaName.trim()]) {
+    if (newAreaName.trim() && !Object.keys(allAreas).some((name) => areaKey(name) === areaKey(newAreaName))) {
       const areaNameUpper = newAreaName.trim().toUpperCase()
 
       try {
@@ -335,26 +364,55 @@ export function CredentialEditor({ data, onUpdate, areaColors, onSectionChange }
 
   const handleLettersChange = (field: keyof CredentialData, value: string) => {
     const filteredValue = value.replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]/g, "")
-    onUpdate(field, filteredValue.toUpperCase())
+    onUpdate(field, design ? value : filteredValue.toUpperCase())
   }
 
   const handleNumbersChange = (field: keyof CredentialData, value: string) => {
     const filteredValue = value.replace(/[^0-9]/g, "")
-    onUpdate(field, filteredValue)
+    onUpdate(field, design ? value : filteredValue)
   }
 
   const bloodTypes = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]
   const parentescoOptions = ["MADRE", "PADRE", "HERMANO/A", "ESPOSO/A", "HIJO/A", "OTRO"]
+
+  const renderAdditionalField = (field: DesignField) => {
+    const value = valueForField(data, field.id)
+    const update = (input: string) => {
+      if (field.id === "email") onUpdate(field.id, input)
+      else onUpdateCustom(field.id, input)
+    }
+    return (
+      <div className="space-y-2" key={field.id}>
+        <label className="block text-sm font-medium text-slate-700" htmlFor={fieldInput(field.id).id}>{label(field.id)}</label>
+        <div className="relative">
+          <Input
+            {...fieldInput(field.id)}
+            type={field.id === "email" ? "email" : field.type}
+            step={field.type === "number" ? "any" : undefined}
+            maxLength={field.id.startsWith("extra_") ? 2500 : 255}
+            value={value}
+            onChange={(event) => update(event.target.value)}
+            className={field.type === "text" ? "pr-10" : undefined}
+          />
+          {value && field.type === "text" && (
+            <button type="button" onClick={() => update("")} aria-label={`Limpiar ${field.label}`}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-red-500">
+              <TrashIcon className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="space-y-6">
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-1">
         <div className="flex">
           <button
-            onClick={() => {
-              setActiveSection("personal")
-              onSectionChange("personal")
-            }}
+            type="button"
+            aria-pressed={activeSection === "personal"}
+            onClick={() => onSectionChange("personal")}
             className={`flex-1 flex items-center justify-center px-4 py-3 rounded-lg text-sm font-medium transition-all ${
               activeSection === "personal"
                 ? "bg-red-50 text-red-700 border border-red-200"
@@ -365,10 +423,9 @@ export function CredentialEditor({ data, onUpdate, areaColors, onSectionChange }
             Información Personal
           </button>
           <button
-            onClick={() => {
-              setActiveSection("emergency")
-              onSectionChange("emergency")
-            }}
+            type="button"
+            aria-pressed={activeSection === "emergency"}
+            onClick={() => onSectionChange("emergency")}
             className={`flex-1 flex items-center justify-center px-4 py-3 rounded-lg text-sm font-medium transition-all ${
               activeSection === "emergency"
                 ? "bg-red-50 text-red-700 border border-red-200"
@@ -500,161 +557,183 @@ export function CredentialEditor({ data, onUpdate, areaColors, onSectionChange }
               </DialogContent>
             </Dialog>
 
-            <div className="space-y-2">
-              <label className="block text-sm font-medium text-slate-700">Nombre *</label>
-              <div className="relative">
-                <Input
-                  value={data.name}
-                  onChange={(e) => handleLettersChange("name", e.target.value)}
-                  onKeyDown={handleLettersOnly}
-                  className="pr-10 text-base font-medium"
-                  placeholder="NOMBRE APELLIDO"
-                  maxLength={20}
-                />
-                {data.name && (
-                  <button
-                    onClick={() => clearField("name")}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-red-500 transition-colors"
-                  >
-                    <TrashIcon className="h-4 w-4" />
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div className="space-y-3">
-              <label className="block text-sm font-medium text-slate-700">Fotografía *</label>
-              <div className="flex items-start space-x-4">
-                <div className="flex-shrink-0">
-                  {data.photo && data.photo !== "/placeholder.svg?height=200&width=200" ? (
-                    <div className="relative group">
-                      <img
-                        src={data.photo || "/placeholder.svg"}
-                        alt="Preview"
-                        className="w-20 h-20 rounded-lg object-cover border-2 border-slate-200"
-                      />
-                      <button
-                        onClick={() => clearField("photo")}
-                        className="absolute -top-2 -right-2 w-6 h-6 bg-red-500 text-white rounded-full opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
-                      >
-                        <TrashIcon className="h-3 w-3" />
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="w-20 h-20 rounded-lg border-2 border-dashed border-slate-300 flex items-center justify-center bg-slate-50">
-                      <PhotoIcon className="h-8 w-8 text-slate-400" />
-                    </div>
+            {show("name") && (
+              <div className="space-y-2">
+                <label className="block text-sm font-medium text-slate-700" htmlFor={fieldInput("name").id}>{label("name")}</label>
+                <div className="relative">
+                  <Input
+                    {...fieldInput("name")}
+                    value={data.name}
+                    onChange={(e) => handleLettersChange("name", e.target.value)}
+                    onKeyDown={design ? undefined : handleLettersOnly}
+                    className="pr-10 text-base font-medium"
+                    placeholder="NOMBRE APELLIDO"
+                    maxLength={design ? 255 : 20}
+                  />
+                  {data.name && (
+                    <button
+                      onClick={() => clearField("name")}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-red-500 transition-colors"
+                    >
+                      <TrashIcon className="h-4 w-4" />
+                    </button>
                   )}
                 </div>
-                <div className="flex-1">
-                  <Button onClick={() => fileInputRef.current?.click()} variant="outline" className="w-full mb-2">
-                    <PlusIcon className="h-4 w-4 mr-2" />
-                    {data.photo && data.photo !== "/placeholder.svg?height=200&width=200" ? "Cambiar Foto" : "Subir Foto"}
-                  </Button>
-                  <p className="text-xs text-slate-500">Formatos: JPG, PNG.</p>
-                  <input ref={fileInputRef} type="file" accept="image/*" onChange={handleFileUpload} className="hidden" />
+              </div>
+            )}
+
+            {show("photo") && (
+              <div className="space-y-3">
+                <label className="block text-sm font-medium text-slate-700" htmlFor={fieldInput("photo").id}>{label("photo")}</label>
+                <div className="flex items-start space-x-4">
+                  <div className="flex-shrink-0">
+                    {data.photo && !data.photo.startsWith("/placeholder") ? (
+                      <div className="relative group">
+                        <img
+                          src={data.photo || "/placeholder.svg"}
+                          alt="Preview"
+                          className="w-20 h-20 rounded-lg object-cover border-2 border-slate-200"
+                        />
+                        <button
+                          onClick={() => clearField("photo")}
+                          className="absolute -top-2 -right-2 w-6 h-6 bg-red-500 text-white rounded-full opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
+                        >
+                          <TrashIcon className="h-3 w-3" />
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="w-20 h-20 rounded-lg border-2 border-dashed border-slate-300 flex items-center justify-center bg-slate-50">
+                        <PhotoIcon className="h-8 w-8 text-slate-400" />
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex-1">
+                    <Button onClick={() => fileInputRef.current?.click()} variant="outline" className="w-full mb-2">
+                      <PlusIcon className="h-4 w-4 mr-2" />
+                      {data.photo && !data.photo.startsWith("/placeholder") ? "Cambiar Foto" : "Subir Foto"}
+                    </Button>
+                    <p className="text-xs text-slate-500">Formatos: JPG, PNG{design && ", WebP"}.</p>
+                    {photoError && <p role="alert" className="text-xs text-red-700">{photoError}</p>}
+                    <input id={fieldInput("photo").id} ref={fileInputRef} type="file" accept={design ? "image/jpeg,image/png,image/webp" : "image/*"} onChange={handleFileUpload} className="hidden" />
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
 
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-3 flex-wrap">
-                <label className="block text-sm font-medium text-slate-700">Área de Trabajo *</label>
-                <Dialog open={isAddingArea} onOpenChange={setIsAddingArea}>
-                  <DialogTrigger asChild>
-                    <Button variant="outline" size="sm">
-                      <PlusIcon className="h-4 w-4 mr-1" />
-                      Agregar Área
-                    </Button>
-                  </DialogTrigger>
-                  <DialogContent>
-                    <DialogHeader>
-                      <DialogTitle>Agregar Nueva Área</DialogTitle>
-                    </DialogHeader>
-                    <div className="space-y-4">
-                      <div>
-                        <label htmlFor="newAreaName" className="block text-sm font-medium text-slate-700">
-                          Nombre del Área
-                        </label>
-                        <Input
-                          id="newAreaName"
-                          value={newAreaName}
-                          onChange={(e) => handleAreaNameChange(e.target.value)}
-                          onKeyDown={handleAreaNameKeyDown}
-                          placeholder="Ej: PSICOLOGÍA"
-                          maxLength={24}
-                          className="uppercase"
-                        />
-                      </div>
-                      <div>
-                        <label htmlFor="newAreaColor" className="block text-sm font-medium text-slate-700">
-                          Color del Área
-                        </label>
-                        <div className="flex items-center space-x-2">
-                          <input
-                            id="newAreaColor"
-                            type="color"
-                            value={newAreaColor}
-                            onChange={(e) => setNewAreaColor(e.target.value)}
-                            className="w-16 h-10 rounded border border-slate-300 cursor-pointer"
-                          />
+            {show("area") && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <label className="block text-sm font-medium text-slate-700" htmlFor={fieldInput("area").id}>{label("area")}</label>
+                  <Dialog open={isAddingArea} onOpenChange={setIsAddingArea}>
+                    <DialogTrigger asChild>
+                      <Button variant="outline" size="sm">
+                        <PlusIcon className="h-4 w-4 mr-1" />
+                        Agregar Área
+                      </Button>
+                    </DialogTrigger>
+                    <DialogContent>
+                      <DialogHeader>
+                        <DialogTitle>Agregar Nueva Área</DialogTitle>
+                      </DialogHeader>
+                      <div className="space-y-4">
+                        <div>
+                          <label htmlFor="newAreaName" className="block text-sm font-medium text-slate-700">
+                            Nombre del Área
+                          </label>
                           <Input
-                            value={newAreaColor}
-                            onChange={(e) => setNewAreaColor(e.target.value)}
-                            placeholder="#dc2626"
-                            className="flex-1"
+                            id="newAreaName"
+                            value={newAreaName}
+                            onChange={(e) => handleAreaNameChange(e.target.value)}
+                            onKeyDown={handleAreaNameKeyDown}
+                            placeholder="Ej: PSICOLOGÍA"
+                            maxLength={24}
+                            className="uppercase"
                           />
                         </div>
+                        <div>
+                          <label htmlFor="newAreaColor" className="block text-sm font-medium text-slate-700">
+                            Color del Área
+                          </label>
+                          <div className="flex items-center space-x-2">
+                            <input
+                              id="newAreaColor"
+                              type="color"
+                              value={newAreaColor}
+                              onChange={(e) => setNewAreaColor(e.target.value)}
+                              className="w-16 h-10 rounded border border-slate-300 cursor-pointer"
+                            />
+                            <Input
+                              value={newAreaColor}
+                              onChange={(e) => setNewAreaColor(e.target.value)}
+                              placeholder="#dc2626"
+                              className="flex-1"
+                            />
+                          </div>
+                        </div>
+                        <div className="flex justify-end space-x-2">
+                          <Button variant="outline" onClick={() => setIsAddingArea(false)}>
+                            Cancelar
+                          </Button>
+                          <Button onClick={addCustomArea} disabled={!newAreaName.trim()}>
+                            Agregar
+                          </Button>
+                        </div>
                       </div>
-                      <div className="flex justify-end space-x-2">
-                        <Button variant="outline" onClick={() => setIsAddingArea(false)}>
-                          Cancelar
-                        </Button>
-                        <Button onClick={addCustomArea} disabled={!newAreaName.trim()}>
-                          Agregar
-                        </Button>
-                      </div>
-                    </div>
-                  </DialogContent>
-                </Dialog>
+                    </DialogContent>
+                  </Dialog>
+                </div>
+                <select
+                  {...fieldInput("area")}
+                  value={selectedArea}
+                  onChange={(e) => handleAreaChange(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500 text-sm"
+                >
+                  {selectedArea && !Object.hasOwn(allAreas, selectedArea) && <option value={selectedArea}>{selectedArea}</option>}
+                  {Object.keys(allAreas).map((area) => (
+                    <option key={area} value={area}>
+                      {area}
+                    </option>
+                  ))}
+                </select>
+                <div className="flex items-center space-x-2 mt-2">
+                  <div className="w-4 h-4 rounded border border-slate-300" style={{ backgroundColor: data.areaColor }} />
+                  <span className="text-xs text-slate-500">Color del área: {data.areaColor}</span>
+                </div>
               </div>
-              <select
-                value={data.area}
-                onChange={(e) => handleAreaChange(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500 text-sm"
-              >
-                {Object.keys(allAreas).map((area) => (
-                  <option key={area} value={area}>
-                    {area}
-                  </option>
-                ))}
-              </select>
-              <div className="flex items-center space-x-2 mt-2">
-                <div className="w-4 h-4 rounded border border-slate-300" style={{ backgroundColor: data.areaColor }} />
-                <span className="text-xs text-slate-500">Color del área: {data.areaColor}</span>
-              </div>
-            </div>
+            )}
 
-            <div className="space-y-2">
-              <label className="block text-sm font-medium text-slate-700">Vigencia</label>
-              <div className="relative">
-                <Input
-                  value={data.vigencia}
-                  onChange={(e) => handleNumbersChange("vigencia", e.target.value)}
-                  onKeyDown={handleNumbersOnly}
-                  placeholder="2026"
-                  inputMode="numeric"
-                />
-                {data.vigencia && (
-                  <button
-                    onClick={() => clearField("vigencia")}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-red-500 transition-colors"
-                  >
-                    <TrashIcon className="h-4 w-4" />
-                  </button>
-                )}
+            {show("vigencia") && (
+              <div className="space-y-2">
+                <label className="block text-sm font-medium text-slate-700" htmlFor={fieldInput("vigencia").id}>{label("vigencia")}</label>
+                <div className="relative">
+                  <Input
+                    {...fieldInput("vigencia")}
+                    value={data.vigencia}
+                    onChange={(e) => handleNumbersChange("vigencia", e.target.value)}
+                    onKeyDown={design ? undefined : handleNumbersOnly}
+                    placeholder="2026"
+                    inputMode="numeric"
+                  />
+                  {data.vigencia && (
+                    <button
+                      onClick={() => clearField("vigencia")}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-red-500 transition-colors"
+                    >
+                      <TrashIcon className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
+            )}
+            {additionalFields.map(renderAdditionalField)}
+            {retainedFields.length > 0 && (
+              <details className="text-sm text-slate-600">
+                <summary className="cursor-pointer">Datos conservados de diseños anteriores</summary>
+                {retainedFields.map(([id, value]) => (
+                  <p key={id} className="mt-2 break-words">{data.designVersion?.document.fields.find((field) => field.id === id)?.label ?? id}: {value}</p>
+                ))}
+              </details>
+            )}
           </div>
         )}
 
@@ -664,82 +743,22 @@ export function CredentialEditor({ data, onUpdate, areaColors, onSectionChange }
               <h3 className="text-lg font-semibold text-slate-900">Emergencias</h3>
             </div>
 
-            <div className="space-y-2">
-              <label className="block text-sm font-medium text-slate-700">Miembro Desde</label>
-              <div className="relative">
-                <Input
-                  value={data.miembroDesde}
-                  onChange={(e) => handleNumbersChange("miembroDesde", e.target.value)}
-                  onKeyDown={handleNumbersOnly}
-                  placeholder="Año de inicio (ej. 2010)"
-                  inputMode="numeric"
-                  maxLength={4}
-                />
-                {data.miembroDesde && (
-                  <button
-                    onClick={() => clearField("miembroDesde")}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-red-500 transition-colors"
-                  >
-                    <TrashIcon className="h-4 w-4" />
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {show("miembroDesde") && (
               <div className="space-y-2">
-                <label className="block text-sm font-medium text-slate-700">Contacto de Emergencia</label>
+                <label className="block text-sm font-medium text-slate-700" htmlFor={fieldInput("miembroDesde").id}>{label("miembroDesde")}</label>
                 <div className="relative">
                   <Input
-                    value={data.emergencyContact}
-                    onChange={(e) => handleLettersChange("emergencyContact", e.target.value)}
-                    onKeyDown={handleLettersOnly}
-                    placeholder="NOMBRE DEL CONTACTO"
-                    maxLength={20}
-                  />
-                  {data.emergencyContact && (
-                    <button
-                      onClick={() => clearField("emergencyContact")}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-red-500 transition-colors"
-                    >
-                      <TrashIcon className="h-4 w-4" />
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <label className="block text-sm font-medium text-slate-700">Parentesco</label>
-                <select
-                  value={data.parentesco}
-                  onChange={(e) => onUpdate("parentesco", e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500 text-sm"
-                >
-                  <option value="">Seleccionar...</option>
-                  {parentescoOptions.map((option) => (
-                    <option key={option} value={option}>
-                      {option}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <label className="block text-sm font-medium text-slate-700">Teléfono</label>
-                <div className="relative">
-                  <Input
-                    value={data.telefono}
-                    onChange={(e) => handleNumbersChange("telefono", e.target.value)}
-                    onKeyDown={handleNumbersOnly}
-                    placeholder="10 dígitos"
-                    maxLength={10}
+                    {...fieldInput("miembroDesde")}
+                    value={data.miembroDesde}
+                    onChange={(e) => handleNumbersChange("miembroDesde", e.target.value)}
+                    onKeyDown={design ? undefined : handleNumbersOnly}
+                    placeholder="Año de inicio (ej. 2010)"
                     inputMode="numeric"
+                    maxLength={design ? 255 : 4}
                   />
-                  {data.telefono && (
+                  {data.miembroDesde && (
                     <button
-                      onClick={() => clearField("telefono")}
+                      onClick={() => clearField("miembroDesde")}
                       className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-red-500 transition-colors"
                     >
                       <TrashIcon className="h-4 w-4" />
@@ -747,63 +766,156 @@ export function CredentialEditor({ data, onUpdate, areaColors, onSectionChange }
                   )}
                 </div>
               </div>
+            )}
 
+            {(show("emergencyContact") || show("parentesco")) && (
+              <div className={`grid grid-cols-1 gap-4 ${show("emergencyContact") && show("parentesco") ? "md:grid-cols-2" : ""}`}>
+                {show("emergencyContact") && (
+                  <div className="space-y-2">
+                    <label className="block text-sm font-medium text-slate-700" htmlFor={fieldInput("emergencyContact").id}>{label("emergencyContact")}</label>
+                    <div className="relative">
+                      <Input
+                        {...fieldInput("emergencyContact")}
+                        value={data.emergencyContact}
+                        onChange={(e) => handleLettersChange("emergencyContact", e.target.value)}
+                        onKeyDown={design ? undefined : handleLettersOnly}
+                        placeholder="NOMBRE DEL CONTACTO"
+                        maxLength={design ? 255 : 20}
+                      />
+                      {data.emergencyContact && (
+                        <button
+                          onClick={() => clearField("emergencyContact")}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-red-500 transition-colors"
+                        >
+                          <TrashIcon className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {show("parentesco") && (
+                  <div className="space-y-2">
+                    <label className="block text-sm font-medium text-slate-700" htmlFor={fieldInput("parentesco").id}>{label("parentesco")}</label>
+                    <select
+                      {...fieldInput("parentesco")}
+                      value={data.parentesco}
+                      onChange={(e) => onUpdate("parentesco", e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500 text-sm"
+                    >
+                      <option value="">Seleccionar...</option>
+                      {data.parentesco && !parentescoOptions.includes(data.parentesco) && <option value={data.parentesco}>{data.parentesco}</option>}
+                      {parentescoOptions.map((option) => (
+                        <option key={option} value={option}>
+                          {option}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {(show("telefono") || show("tipoSangre")) && (
+              <div className={`grid grid-cols-1 gap-4 ${show("telefono") && show("tipoSangre") ? "md:grid-cols-2" : ""}`}>
+                {show("telefono") && (
+                  <div className="space-y-2">
+                    <label className="block text-sm font-medium text-slate-700" htmlFor={fieldInput("telefono").id}>{label("telefono")}</label>
+                    <div className="relative">
+                      <Input
+                        {...fieldInput("telefono")}
+                        value={data.telefono}
+                        onChange={(e) => handleNumbersChange("telefono", e.target.value)}
+                        onKeyDown={design ? undefined : handleNumbersOnly}
+                        placeholder="10 dígitos"
+                        maxLength={design ? 50 : 10}
+                        inputMode="numeric"
+                      />
+                      {data.telefono && (
+                        <button
+                          onClick={() => clearField("telefono")}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-red-500 transition-colors"
+                        >
+                          <TrashIcon className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {show("tipoSangre") && (
+                  <div className="space-y-2">
+                    <label className="block text-sm font-medium text-slate-700" htmlFor={fieldInput("tipoSangre").id}>{label("tipoSangre")}</label>
+                    <select
+                      {...fieldInput("tipoSangre")}
+                      value={data.tipoSangre}
+                      onChange={(e) => onUpdate("tipoSangre", e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500 text-sm"
+                    >
+                      {(!data.tipoSangre || !bloodTypes.includes(data.tipoSangre)) && (
+                        <option value={data.tipoSangre}>{data.tipoSangre || "Seleccionar..."}</option>
+                      )}
+                      {bloodTypes.map((type) => (
+                        <option key={type} value={type}>
+                          {type}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {show("alergias") && (
               <div className="space-y-2">
-                <label className="block text-sm font-medium text-slate-700">Tipo de Sangre</label>
-                <select
-                  value={data.tipoSangre}
-                  onChange={(e) => onUpdate("tipoSangre", e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500 text-sm"
-                >
-                  {bloodTypes.map((type) => (
-                    <option key={type} value={type}>
-                      {type}
-                    </option>
-                  ))}
-                </select>
+                <label className="block text-sm font-medium text-slate-700" htmlFor={fieldInput("alergias").id}>{label("alergias")}</label>
+                <div className="relative">
+                  <Input
+                    {...fieldInput("alergias")}
+                    value={data.alergias}
+                    onChange={(e) => handleLettersChange("alergias", e.target.value)}
+                    onKeyDown={design ? undefined : handleLettersOnly}
+                    placeholder="NINGUNA o especificar alergias"
+                    maxLength={design ? 255 : 20}
+                  />
+                  {data.alergias && (
+                    <button
+                      onClick={() => clearField("alergias")}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-red-500 transition-colors"
+                    >
+                      <TrashIcon className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
+            )}
 
-            <div className="space-y-2">
-              <label className="block text-sm font-medium text-slate-700">Alergias</label>
-              <div className="relative">
-                <Input
-                  value={data.alergias}
-                  onChange={(e) => handleLettersChange("alergias", e.target.value)}
-                  onKeyDown={handleLettersOnly}
-                  placeholder="NINGUNA o especificar alergias"
-                  maxLength={20}
-                />
-                {data.alergias && (
-                  <button
-                    onClick={() => clearField("alergias")}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-red-500 transition-colors"
-                  >
-                    <TrashIcon className="h-4 w-4" />
-                  </button>
-                )}
+            {show("curp") && (
+              <div className="space-y-2">
+                <label className="block text-sm font-medium text-slate-700" htmlFor={fieldInput("curp").id}>{label("curp")}</label>
+                <div className="relative flex-1">
+                  <Input
+                    {...fieldInput("curp")}
+                    value={data.curp}
+                    onChange={(e) => onUpdate("curp", e.target.value.toUpperCase())}
+                    placeholder="11 a 18 caracteres"
+                    maxLength={18}
+                  />
+                  {data.curp && (
+                    <button
+                      onClick={() => clearField("curp")}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-red-500 transition-colors"
+                    >
+                      <TrashIcon className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
-
-            <div className="space-y-2">
-              <label className="block text-sm font-medium text-slate-700">CURP O NSS</label>
-              <div className="relative flex-1">
-                <Input
-                  value={data.curp}
-                  onChange={(e) => onUpdate("curp", e.target.value.toUpperCase())}
-                  placeholder="11 a 18 caracteres"
-                  maxLength={18}
-                />
-                {data.curp && (
-                  <button
-                    onClick={() => clearField("curp")}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-red-500 transition-colors"
-                  >
-                    <TrashIcon className="h-4 w-4" />
-                  </button>
-                )}
-              </div>
-            </div>
+            )}
+            {additionalFields.map(renderAdditionalField)}
+            {design && !enabledFields.some((field) => captureFieldSection(design, field.id) === "emergency") && (
+              <p className="text-sm text-slate-500">Este diseño no solicita datos de emergencia.</p>
+            )}
           </div>
         )}
       </div>

@@ -1,13 +1,18 @@
 "use client"
 
 import Image from "next/image"
+import { DesignCanvas } from "@/components/design-canvas"
+import type { DesignDocument } from "@/lib/credential-designs"
 import type { CredentialData } from "@/components/credential-designer"
 
 interface CredentialBackProps {
+  template?: DesignDocument
   data: CredentialData & { qrCodeUrl?: string }
 }
 
-export function CredentialBack({ data }: CredentialBackProps) {
+export function CredentialBack({ data, template }: CredentialBackProps) {
+  if (template) return <DesignCanvas document={template} side="back" data={data} />
+
   return (
     <div className="w-[380px] h-[240px] bg-white rounded-xl border border-slate-200 relative overflow-hidden flex">
       {/* Left Section: Credential Info */}

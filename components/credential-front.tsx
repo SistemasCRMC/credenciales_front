@@ -1,14 +1,19 @@
 "use client"
 
 import Image from "next/image"
+import { DesignCanvas } from "@/components/design-canvas"
+import type { DesignDocument } from "@/lib/credential-designs"
 import type { CredentialData } from "@/components/credential-designer"
 
 interface CredentialFrontProps {
+  template?: DesignDocument
   data: CredentialData
   areaBlockWidth?: number // ancho opcional en px, default 348
 }
 
-export function CredentialFront({ data, areaBlockWidth = 348 }: CredentialFrontProps) {
+export function CredentialFront({ data, template, areaBlockWidth = 348 }: CredentialFrontProps) {
+  if (template) return <DesignCanvas document={template} side="front" data={data} />
+
   const formatCredentialId = (id: number | null) => {
     if (id === null) {
       return "N/A"
